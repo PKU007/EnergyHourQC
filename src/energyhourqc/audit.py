@@ -29,7 +29,7 @@ def _finite(value):
 def _validate(cfg):
     if not isinstance(cfg, dict):
         raise InputError("contract must be a JSON object")
-    if set(cfg) - {"year", "timezone", "timestamp_column", "columns", "source"}:
+    if set(cfg) - {"year", "timezone", "timestamp_column", "columns", "source", "timestamp_semantics", "input_timezone", "interval_minutes"}:
         raise InputError("unknown contract keys")
     year = cfg.get("year")
     if type(year) is not int or not 1900 <= year <= 2099:
@@ -38,6 +38,16 @@ def _validate(cfg):
         zone = ZoneInfo(cfg["timezone"])
     except (KeyError, TypeError, ValueError, ZoneInfoNotFoundError) as exc:
         raise InputError("valid IANA timezone required; install tzdata if needed") from exc
+    semantics = cfg.get("timestamp_semantics", "interval_start")
+    if semantics not in ("interval_start", "interval_end"):
+        raise InputError("timestamp_semantics must be interval_start or interval_end")
+    minutes = cfg.get("interval_minutes", 60)
+    if type(minutes) is not int or minutes != 60:
+        raise InputError("only 60-minute intervals are supported")
+    try:
+        input_zone = ZoneInfo(cfg.get("input_timezone", cfg["timezone"]))
+    except (TypeError, ValueError, ZoneInfoNotFoundError) as exc:
+        raise InputError("valid IANA input_timezone required") from exc
     stamp = cfg.get("timestamp_column", "timestamp")
     if not isinstance(stamp, str) or not stamp:
         raise InputError("timestamp_column must be nonempty text")
@@ -58,7 +68,7 @@ def _validate(cfg):
             raise InputError(f"reversed bounds for {name}")
     if "source" in cfg and not isinstance(cfg["source"], str):
         raise InputError("source must be text")
-    return year, zone, stamp, columns
+    return year, zone, input_zone, stamp, columns, semantics
 
 
 def load_config(path):
@@ -102,6 +112,16 @@ def _parse(raw, zone):
         return None, "invalid_timestamp"
 
 
+def _normalize(raw, input_zone, semantics):
+    dt, err = _parse(raw, input_zone)
+    if err is None and semantics == "interval_end":
+        try:
+            dt -= HOUR
+        except OverflowError:
+            return None, "invalid_timestamp"
+    return dt, err
+
+
 def _expected(year, zone):
     bounds = [_local_candidates(datetime(y, 1, 1), zone) for y in (year, year + 1)]
     if any(len(b) != 1 for b in bounds):
@@ -120,11 +140,11 @@ def _iso(dt):
 def audit_file(path, config):
     """Audit CSV against the contract; reports contain UTC timestamps, not row values.
 
-    Each timestamp is an interval start. Explicit offsets are authoritative;
-    naive timestamps use the declared local zone and must resolve uniquely.
+    Explicit offsets are authoritative; naive timestamps use input_timezone
+    (default timezone). Declared interval ends are shifted in UTC before auditing.
     No input is modified and no missing values are filled.
     """
-    year, zone, stamp, columns = _validate(config)
+    year, zone, input_zone, stamp, columns, semantics = _validate(config)
     expected, start, end = _expected(year, zone)
     target = set(expected)
     try:
@@ -160,7 +180,7 @@ def audit_file(path, config):
             if len(row) != len(header):
                 add("malformed_row", {"line": line})
                 continue
-            dt, err = _parse(row[ix[stamp]], zone)
+            dt, err = _normalize(row[ix[stamp]], input_zone, semantics)
             if err:
                 add(err, {"line": line})
             else:
@@ -216,7 +236,17 @@ def audit_file(path, config):
                 totals[name] = {"value": total, "unit": unit + "h" if unit.endswith("W") else unit}
     passed = not counts
     return {
-        "report_version": "1.0", "tool_version": "0.1.0",
+        "report_version": "1.1", "tool_version": "0.2.0",
+        "timestamp_normalization": {
+            "input_semantics": semantics,
+            "semantics_explicit": "timestamp_semantics" in config,
+            "input_timezone": input_zone.key,
+            "calendar_timezone": zone.key,
+            "interval_minutes": 60,
+            "utc_shift_minutes": -60 if semantics == "interval_end" else 0,
+            "output_semantics": "interval_start",
+            "independently_verified": False,
+        },
         "status": "PASS" if passed else "FAIL",
         "input_sha256": hashlib.sha256(payload).hexdigest(),
         "contract_sha256": hashlib.sha256(json.dumps(config, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()).hexdigest(),
@@ -226,5 +256,5 @@ def audit_file(path, config):
         "start_utc": _iso(start), "end_exclusive_utc": _iso(end),
         "findings": {code: {"count": n, "examples": examples.get(code, [])} for code, n in sorted(counts.items())},
         "annual_energy_totals": totals if passed else None,
-        "notes": ["Timestamp coverage is not numeric-data completeness.", "Units and source claims are declared, not independently verified.", "No imputation or source modification."]
+        "notes": ["Timestamp coverage is not numeric-data completeness.", "Units and source claims are declared, not independently verified.", "Timestamp semantics are declared, not inferred or independently verified.", "No imputation or source modification."]
     }

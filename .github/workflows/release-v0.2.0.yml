@@ -1,0 +1,67 @@
+name: Publish v0.2.0 release
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/release-v0.2.0.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: energyhourqc-v0.2.0-release
+  cancel-in-progress: false
+jobs:
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ['3.10', '3.13']
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install .
+      - run: python -m unittest discover -s tests -v
+  publish:
+    needs: tests
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Publish tested commit as v0.2.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view v0.2.0 --repo "$GH_REPO" >/dev/null 2>&1; then
+            echo "Release v0.2.0 already exists; leaving it unchanged."
+            exit 0
+          fi
+          if gh api "repos/$GH_REPO/git/ref/tags/v0.2.0" >/dev/null 2>&1; then
+            echo "Tag v0.2.0 already exists without a release; inspect manually."
+            exit 1
+          fi
+          manifest=$(gh api "repos/$GH_REPO/contents/pyproject.toml?ref=$GITHUB_SHA" --jq '.content' | base64 -d)
+          printf '%s\n' "$manifest" | grep -Fx 'version = "0.2.0"'
+          cat > release-notes.md <<'EOF'
+          EnergyHourQC v0.2.0 extends hourly data quality auditing to declared time-label semantics.
+
+          - Explicit interval-start or interval-end declaration; UTC normalization before annual calendar checks.
+          - Independent input and calendar timezones; report schema 1.1 records assumptions and timestamp shift.
+          - Seven new regression tests, bringing the total to 26, covering year-boundary bias, leap years, DST and backward compatibility.
+          - CSV/XLSX hour-ending comparison script with source SHA-256, boundary reconciliation and dual audit reports.
+          - English and Chinese documentation and EIA/ERCOT reproduction procedure.
+
+          The reported ERCOT difference of 3,590 MWh has not been independently reproduced. Synthetic regression fixtures verify a separate, known 350 MWh boundary difference. A PASS is conditional on the declared data semantics. See docs/case-study-ercot.md for reproducibility instructions.
+
+          This release is published only after the Linux/Windows and Python 3.10/3.13 test matrix passes.
+          EOF
+          gh release create v0.2.0 --repo "$GH_REPO" --target "$GITHUB_SHA" --title "EnergyHourQC v0.2.0" --notes-file release-notes.md

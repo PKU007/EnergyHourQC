@@ -9,7 +9,7 @@ from . import audit_file, load_config, InputError, __version__
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--version", action="version", version=__version__)
-    parser.add_argument("csv", help="UTF-8 CSV with hourly interval starts")
+    parser.add_argument("csv", help="UTF-8 CSV with declared hourly interval starts or ends")
     parser.add_argument("--contract", required=True, help="JSON data contract")
     parser.add_argument("--report", help="new JSON output file (existing files never overwritten)")
     args = parser.parse_args(argv)
