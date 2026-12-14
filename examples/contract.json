@@ -1,0 +1,10 @@
+{
+  "year": 2025,
+  "timezone": "Asia/Shanghai",
+  "timestamp_column": "timestamp",
+  "source": "Synthetic demonstration; not measured or operational data",
+  "columns": {
+    "wind_mw": {"unit": "MW", "min": 0, "max": 100},
+    "load_mw": {"unit": "MW", "min": 0, "max": 100}
+  }
+}

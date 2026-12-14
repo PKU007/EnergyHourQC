@@ -1,0 +1,47 @@
+{
+  "report_version": "1.0",
+  "tool_version": "0.1.0",
+  "status": "PASS",
+  "input_sha256": "1d31d3152943dbafb52d1cad4a51bd52d7a60b94eabb1ce7562962d08642d596",
+  "contract_sha256": "93967bc7ec81635b35cb058dd9380105b3690fbfe4a56a6f1a2317f5754a396d",
+  "contract": {
+    "year": 2025,
+    "timezone": "Asia/Shanghai",
+    "timestamp_column": "timestamp",
+    "source": "Synthetic demonstration; not measured or operational data",
+    "columns": {
+      "wind_mw": {
+        "unit": "MW",
+        "min": 0,
+        "max": 100
+      },
+      "load_mw": {
+        "unit": "MW",
+        "min": 0,
+        "max": 100
+      }
+    }
+  },
+  "rows": 8760,
+  "expected_hours": 8760,
+  "unique_on_grid_hours": 8760,
+  "coverage_fraction": 1.0,
+  "start_utc": "2024-12-31T16:00:00Z",
+  "end_exclusive_utc": "2025-12-31T16:00:00Z",
+  "findings": {},
+  "annual_energy_totals": {
+    "wind_mw": {
+      "value": 438000.0,
+      "unit": "MWh"
+    },
+    "load_mw": {
+      "value": 525600.0,
+      "unit": "MWh"
+    }
+  },
+  "notes": [
+    "Timestamp coverage is not numeric-data completeness.",
+    "Units and source claims are declared, not independently verified.",
+    "No imputation or source modification."
+  ]
+}
